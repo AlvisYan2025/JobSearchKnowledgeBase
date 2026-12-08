@@ -1,0 +1,21 @@
+# Keep the build context small and keep secrets and local data out of images.
+.git
+.github
+.venv
+.env
+.env.*
+!.env.example
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+data
+var
+private
+docs
+infra
+tests
+*.md
+!README.md

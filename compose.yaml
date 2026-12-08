@@ -1,0 +1,57 @@
+# Local stack: API + Postgres + an S3-compatible object store.
+#
+# Credentials below are local-only defaults. Every port is bound to 127.0.0.1 so
+# nothing is reachable from the network. Do not reuse these values anywhere else.
+name: jobkb
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    environment:
+      JOBKB_ENV: local
+      JOBKB_LOG_FORMAT: console
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_started
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobkb
+      POSTGRES_PASSWORD: jobkb-local
+      POSTGRES_DB: jobkb
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobkb -d jobkb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Versity S3 Gateway serves a local volume over the S3 API. It stands in for
+  # Amazon S3 so the same storage adapter runs locally and on AWS.
+  objectstore:
+    image: versity/versitygw:v1.12.0
+    command: ["posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: jobkb-local
+      ROOT_SECRET_KEY: jobkb-local-secret
+    ports:
+      - "127.0.0.1:7070:7070"
+    volumes:
+      - objectstore-data:/data
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  objectstore-data:
