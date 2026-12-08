@@ -13,9 +13,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iter
 from dataclasses import dataclass
 from pathlib import Path
 
+import boto3
 import pytest
 from alembic import command
 from alembic.config import Config
+from botocore.config import Config as BotoConfig
+from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
@@ -31,6 +34,7 @@ from jobkb.modules.identity.service import IdentityService
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POSTGRES_IMAGE = "postgres:17-alpine"
+OBJECT_STORE_IMAGE = "versity/versitygw:v1.12.0"
 STARTUP_TIMEOUT_SECONDS = 60.0
 
 
@@ -113,13 +117,80 @@ async def _clean_tables(database: Database) -> AsyncIterator[None]:
 
 
 @pytest.fixture
-def settings(migrated_database_url: URL) -> Settings:
+def blob_root(tmp_path: Path) -> Path:
+    return tmp_path / "blobs"
+
+
+@pytest.fixture
+def settings(migrated_database_url: URL, blob_root: Path) -> Settings:
+    """By default document files go to a per-test directory; no object store needed."""
     return Settings(
         _env_file=None,
         env="test",
         log_format="console",
         database_url=SecretStr(migrated_database_url.render_as_string(hide_password=False)),
+        blob_backend="filesystem",
+        blob_fs_root=str(blob_root),
     )
+
+
+@dataclass(frozen=True)
+class ObjectStore:
+    endpoint_url: str
+    access_key: str
+    secret_key: str
+
+
+def _wait_until_object_store_answers(store: ObjectStore) -> None:
+    client = boto3.client(
+        "s3",
+        endpoint_url=store.endpoint_url,
+        aws_access_key_id=store.access_key,
+        aws_secret_access_key=store.secret_key,
+        region_name="us-east-1",
+        config=BotoConfig(retries={"max_attempts": 1}, connect_timeout=2, read_timeout=2),
+    )
+    deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+    while True:
+        try:
+            client.list_buckets()
+            return
+        except BotoCoreError, ClientError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
+
+
+@pytest.fixture(scope="session")
+def object_store() -> Iterator[ObjectStore]:
+    """An S3-compatible server. Set JOBKB_TEST_S3_ENDPOINT_URL (plus
+    JOBKB_TEST_S3_ACCESS_KEY and JOBKB_TEST_S3_SECRET_KEY) to reuse a running one."""
+    if external := os.environ.get("JOBKB_TEST_S3_ENDPOINT_URL"):
+        yield ObjectStore(
+            endpoint_url=external,
+            access_key=os.environ["JOBKB_TEST_S3_ACCESS_KEY"],
+            secret_key=os.environ["JOBKB_TEST_S3_SECRET_KEY"],
+        )
+        return
+
+    access_key, secret_key = "jobkb-test", "jobkb-test-secret"
+    container = (
+        DockerContainer(OBJECT_STORE_IMAGE)
+        .with_env("ROOT_ACCESS_KEY", access_key)
+        .with_env("ROOT_SECRET_KEY", secret_key)
+        .with_command("posix /tmp")
+        .with_exposed_ports(7070)
+    )
+    with container:
+        store = ObjectStore(
+            endpoint_url=(
+                f"http://{container.get_container_host_ip()}:{container.get_exposed_port(7070)}"
+            ),
+            access_key=access_key,
+            secret_key=secret_key,
+        )
+        _wait_until_object_store_answers(store)
+        yield store
 
 
 @dataclass(frozen=True)

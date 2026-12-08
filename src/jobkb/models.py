@@ -7,6 +7,15 @@ be listed here or migrations will not see it.
 from jobkb.core.db import Base
 from jobkb.core.idempotency import IdempotencyRecord
 from jobkb.modules.audit.models import AuditEvent
+from jobkb.modules.documents.models import Document, DocumentVersion
 from jobkb.modules.identity.models import ApiKey, User
 
-__all__ = ["ApiKey", "AuditEvent", "Base", "IdempotencyRecord", "User"]
+__all__ = [
+    "ApiKey",
+    "AuditEvent",
+    "Base",
+    "Document",
+    "DocumentVersion",
+    "IdempotencyRecord",
+    "User",
+]

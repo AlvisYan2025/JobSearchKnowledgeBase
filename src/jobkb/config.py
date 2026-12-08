@@ -43,6 +43,27 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
     db_echo: bool = False
 
+    # --- Blob storage (document files) --------------------------------------
+    # "filesystem" needs no other service; "s3" is Amazon S3 or anything compatible.
+    blob_backend: Literal["filesystem", "s3"] = "filesystem"
+    blob_fs_root: str = "./var/blobs"
+
+    s3_bucket: str = "jobkb-documents"
+    s3_region: str = "us-east-1"
+    # Set for S3-compatible servers; leave unset for Amazon S3.
+    s3_endpoint_url: str | None = None
+    # The address clients should use in presigned URLs, when it differs from the above.
+    s3_public_endpoint_url: str | None = None
+    # Leave unset on AWS so the task's IAM role is used instead of static keys.
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_force_path_style: bool = False
+    # Local convenience only. On AWS the bucket is managed by Terraform.
+    s3_auto_create_bucket: bool = False
+
+    max_upload_bytes: int = 20 * 1024 * 1024
+    presigned_url_ttl_seconds: int = 300
+
     # --- API behaviour ------------------------------------------------------
     # How long a stored Idempotency-Key response is replayed before the key can be reused.
     idempotency_ttl_hours: int = 24

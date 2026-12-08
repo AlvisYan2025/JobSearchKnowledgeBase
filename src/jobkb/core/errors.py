@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from jobkb.core.logging import request_id_var
@@ -90,6 +91,11 @@ class PayloadTooLargeError(AppError):
 class UnprocessableError(AppError):
     status_code = 422
     code = "unprocessable"
+
+
+class NotSupportedError(AppError):
+    status_code = 501
+    code = "not_supported"
 
 
 class ServiceUnavailableError(AppError):
@@ -185,6 +191,19 @@ def install_error_handlers(app: FastAPI) -> None:
             detail="The request is not valid. See 'errors' for the fields at fault.",
             instance=request.url.path,
             extensions={"errors": errors},
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def handle_integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
+        # Safety net for races that application-level checks cannot rule out, such as
+        # two requests creating the same unique thing at once. The database refused
+        # the second; report a conflict rather than a server error.
+        logger.warning("integrity error", extra={"constraint_error": str(exc.orig)})
+        return problem_response(
+            status=409,
+            code="conflict",
+            detail="The request conflicts with the current state of the resource. Retry.",
+            instance=request.url.path,
         )
 
     @app.exception_handler(StarletteHTTPException)

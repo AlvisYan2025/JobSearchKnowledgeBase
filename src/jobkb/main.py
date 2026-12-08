@@ -3,6 +3,7 @@
 Run with ``uvicorn jobkb.main:create_app --factory`` or ``jobkb serve``.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,9 +11,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from jobkb import __version__
+from jobkb.adapters.blob import BlobStore, build_blob_store
+from jobkb.adapters.blob.s3 import S3BlobStore
 from jobkb.api import v1
 from jobkb.config import Settings, get_settings
 from jobkb.core import health
+from jobkb.core.body_limit import MaxBodySizeMiddleware
 from jobkb.core.db import Database
 from jobkb.core.errors import install_error_handlers
 from jobkb.core.logging import configure_logging
@@ -30,15 +34,41 @@ them to agents.
 **Retries**: send an `Idempotency-Key` header on POST requests to make them safe to repeat.
 """
 
+# Multipart framing and the other form fields ride along with the file itself.
+_MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+
+_BUCKET_ATTEMPTS = 30
+_BUCKET_RETRY_SECONDS = 1.0
+
+
+async def _ensure_bucket(blob_store: S3BlobStore) -> None:
+    """Create the local bucket, waiting out an object store that is still starting."""
+    for attempt in range(1, _BUCKET_ATTEMPTS + 1):
+        try:
+            await blob_store.ensure_bucket()
+            return
+        except Exception:
+            if attempt == _BUCKET_ATTEMPTS:
+                raise
+            logger.warning("object store not ready, retrying", extra={"attempt": attempt})
+            await asyncio.sleep(_BUCKET_RETRY_SECONDS)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     database: Database = app.state.db
-    logger.info("starting", extra={"env": settings.env, "version": __version__})
+    blob_store: BlobStore = app.state.blob_store
+    logger.info(
+        "starting",
+        extra={"env": settings.env, "version": __version__, "blob_backend": settings.blob_backend},
+    )
+    if settings.s3_auto_create_bucket and isinstance(blob_store, S3BlobStore):
+        await _ensure_bucket(blob_store)
     try:
         yield
     finally:
+        await blob_store.close()
         await database.dispose()
         logger.info("stopped")
 
@@ -66,9 +96,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_overflow=settings.db_max_overflow,
         echo=settings.db_echo,
     )
+    blob_store = build_blob_store(settings)
     app.state.db = database
-    app.state.readiness_checks = {"database": database.ping}
+    app.state.blob_store = blob_store
+    app.state.readiness_checks = {"database": database.ping, "blob_store": blob_store.check}
 
+    # Middleware added last runs first: the request context wraps everything, so
+    # even a rejected oversized request gets a request ID and an access log line.
+    app.add_middleware(
+        MaxBodySizeMiddleware, max_bytes=settings.max_upload_bytes + _MULTIPART_OVERHEAD_BYTES
+    )
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
 

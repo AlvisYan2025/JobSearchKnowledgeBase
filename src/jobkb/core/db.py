@@ -1,7 +1,8 @@
 """Database engine, declarative base and transactional sessions."""
 
+import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -14,6 +15,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+logger = logging.getLogger(__name__)
 
 # Deterministic constraint names keep Alembic migrations stable and reversible.
 NAMING_CONVENTION = {
@@ -47,6 +50,40 @@ class TimestampMixin:
     )
 
 
+Hook = Callable[[], Awaitable[None]]
+
+_ON_COMMIT = "jobkb_on_commit"
+_ON_ROLLBACK = "jobkb_on_rollback"
+
+
+def on_commit(session: AsyncSession, hook: Hook) -> None:
+    """Run ``hook`` once the session's transaction has been committed.
+
+    For side effects outside the database that must not happen unless the change is
+    durable, such as deleting a file after its row is gone.
+    """
+    session.info.setdefault(_ON_COMMIT, []).append(hook)
+
+
+def on_rollback(session: AsyncSession, hook: Hook) -> None:
+    """Run ``hook`` if the session's transaction is rolled back.
+
+    For undoing side effects made ahead of the commit, such as removing a file that
+    was uploaded for a row which then never got saved.
+    """
+    session.info.setdefault(_ON_ROLLBACK, []).append(hook)
+
+
+async def _run_hooks(session: AsyncSession, name: str) -> None:
+    for hook in session.info.pop(name, []):
+        try:
+            await hook()
+        except Exception:
+            # The transaction outcome is already decided; a failing hook must not
+            # change what the caller is told about it.
+            logger.exception("transaction hook failed", extra={"hook": name})
+
+
 class Database:
     """Owns the connection pool and hands out transactional sessions."""
 
@@ -76,7 +113,9 @@ class Database:
                 await session.commit()
             except BaseException:
                 await session.rollback()
+                await _run_hooks(session, _ON_ROLLBACK)
                 raise
+            await _run_hooks(session, _ON_COMMIT)
 
     async def ping(self) -> None:
         async with self.engine.connect() as connection:
