@@ -7,8 +7,11 @@ requires-python = ">=3.14"
 license = "MIT"
 authors = [{ name = "AlvisYan2025" }]
 dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
     "fastapi>=0.165.2",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.56.0",
 ]
 
@@ -94,4 +97,5 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "testcontainers>=4.15.0",
 ]

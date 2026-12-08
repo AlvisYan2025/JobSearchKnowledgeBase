@@ -4,22 +4,43 @@
 # nothing is reachable from the network. Do not reuse these values anywhere else.
 name: jobkb
 
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: jobkb:local
+
+x-api-environment: &api-environment
+  JOBKB_ENV: local
+  JOBKB_LOG_FORMAT: console
+  JOBKB_DB_HOST: postgres
+  JOBKB_DB_PORT: "5432"
+  JOBKB_DB_NAME: jobkb
+  JOBKB_DB_USER: jobkb
+  JOBKB_DB_PASSWORD: jobkb-local
+
 services:
   api:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-    environment:
-      JOBKB_ENV: local
-      JOBKB_LOG_FORMAT: console
+    <<: *api-image
+    environment: *api-environment
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       objectstore:
         condition: service_started
     restart: unless-stopped
+
+  # Applies database migrations, then exits. The API starts only after it succeeds.
+  migrate:
+    <<: *api-image
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   postgres:
     image: postgres:17-alpine
