@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help install fmt lint typecheck test test-unit test-integration check \
-        run migrate migration up down logs image bootstrap infra-check infra-fmt
+        run migrate migration up down logs image bootstrap smoke infra-check infra-fmt
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -55,6 +55,10 @@ image: ## Build the container image
 bootstrap: ## Create the first user and owner API key in the Docker stack: make bootstrap email=you@example.com
 	@test -n "$(email)" || (echo 'usage: make bootstrap email=you@example.com' && exit 1)
 	docker compose exec api jobkb bootstrap --email "$(email)"
+
+smoke: ## Smoke-test a running stack; set JOBKB_E2E_BASE_URL and JOBKB_E2E_API_KEY (read and write scopes)
+	@test -n "$$JOBKB_E2E_BASE_URL" -a -n "$$JOBKB_E2E_API_KEY" || (echo 'set JOBKB_E2E_BASE_URL and JOBKB_E2E_API_KEY' && exit 1)
+	uv run pytest tests/e2e
 
 TERRAFORM_IMAGE := hashicorp/terraform:1.17
 TERRAFORM_RUN := docker run --rm --volume "$(CURDIR)/infra/terraform:/work" \
