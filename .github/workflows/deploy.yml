@@ -1,0 +1,177 @@
+name: Deploy
+
+# Builds the image for the selected commit, runs the database migrations, and rolls
+# the API over to the new image. Started by hand only: nothing here runs on a push.
+#
+# Prerequisites, described in infra/terraform/README.md:
+#   1. The environment exists (terraform apply in infra/terraform/environments/<name>).
+#   2. A GitHub environment of the same name holds the variables printed by
+#      `terraform output github_environment_variables`.
+# There are no AWS keys in GitHub. The job proves its identity to AWS with a
+# short-lived OIDC token and receives temporary credentials for the deploy role.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy to
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write # to request the OIDC token
+
+# One deployment per environment at a time; a second one waits for the first.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # explicit, so that scripts stop on the first error, also inside pipelines
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+      API_TASK_FAMILY: ${{ vars.API_TASK_FAMILY }}
+      API_CONTAINER_NAME: ${{ vars.API_CONTAINER_NAME }}
+      MIGRATE_TASK_FAMILY: ${{ vars.MIGRATE_TASK_FAMILY }}
+      TASK_SUBNET_IDS: ${{ vars.TASK_SUBNET_IDS }}
+      TASK_SECURITY_GROUP_ID: ${{ vars.TASK_SECURITY_GROUP_ID }}
+      TASK_ASSIGN_PUBLIC_IP: ${{ vars.TASK_ASSIGN_PUBLIC_IP }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Check the environment's configuration
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          missing=0
+          for name in AWS_REGION AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE \
+            API_TASK_FAMILY API_CONTAINER_NAME MIGRATE_TASK_FAMILY TASK_SUBNET_IDS \
+            TASK_SECURITY_GROUP_ID TASK_ASSIGN_PUBLIC_IP; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Variable $name is not set on this GitHub environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      # Third-party actions are pinned to a commit, since this job holds AWS credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to the image registry
+        id: registry
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          host="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$host"
+          echo "image=$host/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      # Image tags are immutable. Deploying a commit a second time reuses its image.
+      - name: Look for an existing image
+        id: existing
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.existing.outputs.found == 'false'
+
+      - name: Build and push the image
+        if: steps.existing.outputs.found == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.registry.outputs.image }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # New revisions copy the latest one, which is either the previous deployment or
+      # a newer revision written by Terraform, and differ from it only in the image.
+      - name: Register task definitions for the new image
+        id: taskdefs
+        env:
+          IMAGE: ${{ steps.registry.outputs.image }}
+        run: |
+          register() { # <family>: prints the ARN of the new revision
+            aws ecs describe-task-definition --task-definition "$1" \
+              --query taskDefinition > current.json || return 1
+            # Drop what AWS adds to a registered definition, keep everything else.
+            jq --arg image "$IMAGE" '
+              del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                  .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+              | .containerDefinitions |= map(.image = $image)
+            ' current.json > taskdef.json || return 1
+            aws ecs register-task-definition --cli-input-json file://taskdef.json \
+              --query taskDefinition.taskDefinitionArn --output text
+          }
+          migrate=$(register "$MIGRATE_TASK_FAMILY")
+          api=$(register "$API_TASK_FAMILY")
+          echo "migrate=$migrate" >> "$GITHUB_OUTPUT"
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+
+      # Migrations run to completion before any new API task starts. They are written
+      # to be compatible with the previous release, so the old tasks keep working.
+      - name: Run database migrations
+        env:
+          TASK_DEFINITION: ${{ steps.taskdefs.outputs.migrate }}
+        run: |
+          network="awsvpcConfiguration={subnets=[$TASK_SUBNET_IDS],securityGroups=[$TASK_SECURITY_GROUP_ID],assignPublicIp=$TASK_ASSIGN_PUBLIC_IP}"
+          aws ecs run-task --cluster "$ECS_CLUSTER" --task-definition "$TASK_DEFINITION" \
+            --launch-type FARGATE --network-configuration "$network" > run.json
+          task=$(jq -r '.tasks[0].taskArn // empty' run.json)
+          if [ -z "$task" ]; then
+            echo "::error::The migration task could not be started: $(jq -c .failures run.json)"
+            exit 1
+          fi
+          echo "Started $task"
+
+          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$task"
+          aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$task" > task.json
+          code=$(jq -r '.tasks[0].containers[0].exitCode // empty' task.json)
+          if [ "$code" != "0" ]; then
+            reason=$(jq -r '.tasks[0] | "\(.stoppedReason // "unknown"); \(.containers[0].reason // "no container reason")"' task.json)
+            echo "::error::Migrations failed (exit code ${code:-none}): $reason. See the 'migrate' log stream."
+            exit 1
+          fi
+          echo "Migrations applied."
+
+      - name: Deploy the API
+        env:
+          TASK_DEFINITION: ${{ steps.taskdefs.outputs.api }}
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+            --task-definition "$TASK_DEFINITION" > /dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+
+          # "Stable" is also what a service looks like after ECS gave up on the new
+          # version and rolled back, so check which version it actually settled on.
+          running=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query "services[0].deployments[?status=='PRIMARY'] | [0].taskDefinition" --output text)
+          if [ "$running" != "$TASK_DEFINITION" ]; then
+            echo "::error::The new version did not become healthy and was rolled back to $running."
+            exit 1
+          fi
+          echo "Deployed $TASK_DEFINITION" >> "$GITHUB_STEP_SUMMARY"

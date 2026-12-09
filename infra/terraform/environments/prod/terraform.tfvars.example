@@ -1,0 +1,21 @@
+# Copy to terraform.tfvars (ignored by git) and adjust.
+
+aws_region = "us-east-1"
+
+# Required. Request the certificate in ACM for the name the API will be served
+# under, in the same region, and point that name at the load balancer afterwards.
+certificate_arn   = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+mcp_allowed_hosts = ["kb.example.com"]
+
+# Every request needs an API key, so the API can be open to the internet. Narrow
+# this if your agents always call from known addresses.
+# ingress_cidr_blocks = ["203.0.113.0/24"]
+
+# A standby database in a second zone. Set to false to roughly halve the database
+# cost if restoring from a backup is an acceptable way to recover.
+# database_multi_az = false
+
+# Lets the deploy workflow of this repository deploy to this environment.
+# github_repository = "your-github-user/your-repository"
+# If the dev environment in the same account already created the OIDC provider:
+# github_oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

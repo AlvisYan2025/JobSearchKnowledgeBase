@@ -34,6 +34,9 @@ crash.log
 *.auto.tfvars
 terraform.tfvars
 !terraform.tfvars.example
+backend.hcl
+# Lock files are kept for the environments, which is where providers get pinned.
+/infra/terraform/modules/**/.terraform.lock.hcl
 
 # Editors and OS
 .DS_Store

@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars (ignored by git) and adjust.
+
+aws_region = "us-east-1"
+
+# Who may reach the API. Your own public address is a good start:
+#   curl -s https://checkip.amazonaws.com
+ingress_cidr_blocks = ["203.0.113.7/32"]
+
+# Strongly recommended: an ACM certificate in the same region, so the API is served
+# over HTTPS. Without it, API keys travel unencrypted.
+# certificate_arn   = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+# mcp_allowed_hosts = ["kb-dev.example.com"]
+
+# Lets the deploy workflow of this repository deploy to this environment.
+# github_repository = "your-github-user/your-repository"

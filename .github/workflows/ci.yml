@@ -39,6 +39,19 @@ jobs:
       # using the Docker daemon that GitHub-hosted runners provide.
       - run: uv run pytest --cov --cov-report=term-missing
 
+  infrastructure:
+    name: Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      # Formatting, validation, and tests against mocked providers. No AWS account
+      # or credentials are involved.
+      - run: infra/terraform/check.sh
+
   image:
     name: Container image
     runs-on: ubuntu-latest

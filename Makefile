@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help install fmt lint typecheck test test-unit test-integration check \
-        run migrate migration up down logs image bootstrap
+        run migrate migration up down logs image bootstrap infra-check infra-fmt
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -55,3 +55,13 @@ image: ## Build the container image
 bootstrap: ## Create the first user and owner API key in the Docker stack: make bootstrap email=you@example.com
 	@test -n "$(email)" || (echo 'usage: make bootstrap email=you@example.com' && exit 1)
 	docker compose exec api jobkb bootstrap --email "$(email)"
+
+TERRAFORM_IMAGE := hashicorp/terraform:1.17
+TERRAFORM_RUN := docker run --rm --volume "$(CURDIR)/infra/terraform:/work" \
+	--volume jobkb-terraform-plugins:/plugins --env TF_PLUGIN_CACHE_DIR=/plugins --workdir /work
+
+infra-check: ## Validate and test the Terraform code in Docker (uses mocks: no AWS account needed)
+	$(TERRAFORM_RUN) --entrypoint /bin/sh $(TERRAFORM_IMAGE) ./check.sh
+
+infra-fmt: ## Format the Terraform code in Docker
+	$(TERRAFORM_RUN) $(TERRAFORM_IMAGE) fmt -recursive
