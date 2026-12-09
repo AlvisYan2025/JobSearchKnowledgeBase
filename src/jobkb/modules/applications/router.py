@@ -15,11 +15,9 @@ from jobkb.modules.applications.schemas import (
     DocumentRef,
     EventCreate,
     EventOut,
-    LinkedDocumentOut,
     Timestamp,
 )
 from jobkb.modules.applications.service import ApplicationDetail, ApplicationService
-from jobkb.modules.documents.models import DocumentKind
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -32,24 +30,7 @@ ServiceDep = Annotated[ApplicationService, Depends(get_application_service)]
 
 
 def to_detail_out(detail: ApplicationDetail) -> ApplicationDetailOut:
-    summary = ApplicationOut.model_validate(detail.application)
-    return ApplicationDetailOut(
-        **summary.model_dump(),
-        job_description=detail.application.job_description,
-        documents=[
-            LinkedDocumentOut(
-                document_id=document.id,
-                kind=DocumentKind(document.kind),
-                title=document.title,
-                version_id=version.id,
-                version_number=version.version_number,
-                filename=version.filename,
-                is_latest_version=version.version_number == document.latest_version_number,
-            )
-            for document, version in detail.documents
-        ],
-        events=[EventOut.model_validate(event) for event in detail.events],
-    )
+    return ApplicationDetailOut.from_parts(detail.application, detail.events, detail.documents)
 
 
 @router.post(

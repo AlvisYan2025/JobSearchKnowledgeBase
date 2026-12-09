@@ -9,6 +9,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from mcp.server.mcpserver import MCPServer
+from starlette.routing import Route
 
 from jobkb import __version__
 from jobkb.adapters.blob import BlobStore, build_blob_store
@@ -21,6 +23,9 @@ from jobkb.core.db import Database
 from jobkb.core.errors import install_error_handlers
 from jobkb.core.logging import configure_logging
 from jobkb.core.request_context import RequestContextMiddleware
+from jobkb.mcp_server.http import MCP_PATH, build_mcp_endpoint
+from jobkb.mcp_server.runtime import McpRuntime, principal_from_http_request
+from jobkb.mcp_server.server import build_mcp_server
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +37,8 @@ them to agents.
 **Errors**: RFC 9457 problem details; branch on the `code` field.
 **Lists**: cursor-paginated; pass `next_cursor` back as `?cursor=`.
 **Retries**: send an `Idempotency-Key` header on POST requests to make them safe to repeat.
+**Agents**: `GET /v1/context` returns everything at once; the same data is available as
+MCP tools at `/mcp` (streamable HTTP, same API keys).
 """
 
 # Multipart framing and the other form fields ride along with the file itself.
@@ -65,8 +72,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     if settings.s3_auto_create_bucket and isinstance(blob_store, S3BlobStore):
         await _ensure_bucket(blob_store)
+    mcp_server: MCPServer | None = app.state.mcp_server
     try:
-        yield
+        if mcp_server is None:
+            yield
+        else:
+            # Runs the task group the MCP transport handles its requests in.
+            async with mcp_server.session_manager.run():
+                yield
     finally:
         await blob_store.close()
         await database.dispose()
@@ -111,4 +124,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(v1.router)
+
+    app.state.mcp_server = None
+    if settings.mcp_enabled:
+        mcp_server = build_mcp_server(
+            McpRuntime(
+                settings=settings,
+                database=database,
+                blob_store=blob_store,
+                resolve_principal=principal_from_http_request,
+            )
+        )
+        endpoint = build_mcp_endpoint(mcp_server, database, settings)
+        # With and without a trailing slash, so no client is sent on a redirect.
+        app.router.routes.append(Route(MCP_PATH, endpoint=endpoint))
+        app.router.routes.append(Route(f"{MCP_PATH}/", endpoint=endpoint))
+        app.state.mcp_server = mcp_server
     return app

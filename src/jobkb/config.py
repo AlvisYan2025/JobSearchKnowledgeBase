@@ -68,6 +68,16 @@ class Settings(BaseSettings):
     # How long a stored Idempotency-Key response is replayed before the key can be reused.
     idempotency_ttl_hours: int = 24
 
+    # --- Agent access (Model Context Protocol) -------------------------------
+    # Serves the MCP endpoint at /mcp, next to the REST API and behind the same API keys.
+    mcp_enabled: bool = True
+    # Optional allow-lists for the Host and Origin headers of MCP requests, e.g.
+    # ["kb.example.com"]. Empty means no check: every request needs an API key anyway.
+    mcp_allowed_hosts: list[str] = []
+    mcp_allowed_origins: list[str] = []
+    # Only read by `jobkb mcp`, which serves a single user over stdio.
+    api_key: SecretStr | None = None
+
     @property
     def is_production(self) -> bool:
         return self.env == "prod"

@@ -31,6 +31,12 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mcp(args: argparse.Namespace) -> int:
+    from jobkb.mcp_server.stdio import run_stdio
+
+    return asyncio.run(run_stdio(get_settings()))
+
+
 def _database() -> Database:
     settings = get_settings()
     return Database(settings.sqlalchemy_url, pool_size=1, max_overflow=0)
@@ -123,6 +129,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--reload", action="store_true", help="restart on code changes")
     serve.set_defaults(handler=_serve)
+
+    mcp = commands.add_parser(
+        "mcp",
+        help="serve the agent tools over stdio, acting as the key in JOBKB_API_KEY",
+    )
+    mcp.set_defaults(handler=_mcp)
 
     bootstrap = commands.add_parser(
         "bootstrap",

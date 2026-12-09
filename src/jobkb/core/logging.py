@@ -9,7 +9,7 @@ import logging
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TextIO
 
 # Set per request by the request-context middleware and attached to every log line.
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
@@ -59,9 +59,11 @@ class ConsoleFormatter(logging.Formatter):
         return line
 
 
-def configure_logging(level: str = "INFO", fmt: str = "json") -> None:
-    """Route all logging, including uvicorn's, through a single stdout handler."""
-    handler = logging.StreamHandler(sys.stdout)
+def configure_logging(
+    level: str = "INFO", fmt: str = "json", *, stream: TextIO | None = None
+) -> None:
+    """Route all logging, including uvicorn's, through a single handler (stdout by default)."""
+    handler = logging.StreamHandler(stream or sys.stdout)
     handler.setFormatter(JsonFormatter() if fmt == "json" else ConsoleFormatter())
 
     root = logging.getLogger()

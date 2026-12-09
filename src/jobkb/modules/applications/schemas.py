@@ -1,5 +1,6 @@
 import json
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Self
 
@@ -13,8 +14,14 @@ from pydantic import (
     model_validator,
 )
 
-from jobkb.modules.applications.models import ApplicationStatus, EventType, WorkMode
-from jobkb.modules.documents.models import DocumentKind
+from jobkb.modules.applications.models import (
+    Application,
+    ApplicationEvent,
+    ApplicationStatus,
+    EventType,
+    WorkMode,
+)
+from jobkb.modules.documents.models import Document, DocumentKind, DocumentVersion
 
 MAX_EXTRA_BYTES = 16 * 1024
 MAX_JOB_DESCRIPTION_CHARS = 100_000
@@ -217,6 +224,32 @@ class ApplicationDetailOut(ApplicationOut):
     job_description: str | None
     documents: list[LinkedDocumentOut]
     events: Annotated[list[EventOut], Field(description="The timeline, newest first.")]
+
+    @classmethod
+    def from_parts(
+        cls,
+        application: Application,
+        events: Sequence[ApplicationEvent],
+        documents: Sequence[tuple[Document, DocumentVersion]],
+    ) -> ApplicationDetailOut:
+        summary = ApplicationOut.model_validate(application)
+        return cls(
+            **summary.model_dump(),
+            job_description=application.job_description,
+            documents=[
+                LinkedDocumentOut(
+                    document_id=document.id,
+                    kind=DocumentKind(document.kind),
+                    title=document.title,
+                    version_id=version.id,
+                    version_number=version.version_number,
+                    filename=version.filename,
+                    is_latest_version=version.version_number == document.latest_version_number,
+                )
+                for document, version in documents
+            ],
+            events=[EventOut.model_validate(event) for event in events],
+        )
 
 
 class ApplicationStatsOut(BaseModel):

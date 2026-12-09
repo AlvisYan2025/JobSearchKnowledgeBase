@@ -11,6 +11,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "boto3>=1.44.21",
     "fastapi>=0.165.2",
+    "mcp>=2.3,<3",
     "pydantic-settings>=2.16.4",
     "pypdf>=7.3.1",
     "python-docx>=1.2.0",
