@@ -8,6 +8,7 @@ from jobkb.core.db import Base
 from jobkb.core.idempotency import IdempotencyRecord
 from jobkb.modules.audit.models import AuditEvent
 from jobkb.modules.documents.models import Document, DocumentVersion
+from jobkb.modules.facts.models import Fact
 from jobkb.modules.identity.models import ApiKey, User
 
 __all__ = [
@@ -16,6 +17,7 @@ __all__ = [
     "Base",
     "Document",
     "DocumentVersion",
+    "Fact",
     "IdempotencyRecord",
     "User",
 ]
