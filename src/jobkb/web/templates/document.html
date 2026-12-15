@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ document.title }}{% endblock %}
+{% block content %}
+<p class="back"><a href="/app/documents">Documents</a></p>
+<h1>{{ document.title }}</h1>
+<p class="meta">
+  {{ document.kind | label }}
+  {% if document.is_primary %} · Primary{% endif %}
+  {% if document.description %} · {{ document.description }}{% endif %}
+</p>
+{% if document.tags %}
+<p class="tags">{% for tag in document.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</p>
+{% endif %}
+
+<section>
+  <h2>Text</h2>
+  {% if text %}
+  <pre class="text">{{ text }}</pre>
+  {% else %}
+  <p class="empty">No text was extracted ({{ document.latest_version.extraction_status | label }}). Download the file instead.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Versions</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Version</th>
+        <th>File</th>
+        <th>Size</th>
+        <th>Added</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for version in versions %}
+      <tr>
+        <td>{{ version.version_number }}{% if version.notes %} · {{ version.notes }}{% endif %}</td>
+        <td>{{ version.filename }}</td>
+        <td>{{ version.size_bytes | filesize }}</td>
+        <td>{{ version.created_at | when }}</td>
+        <td><a href="/app/documents/{{ document.id }}/file?version={{ version.version_number }}">Download</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

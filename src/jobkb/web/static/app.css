@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light;
+  --ink: #1c1915;
+  --muted: #5c564c;
+  --line: #e4ddd0;
+  --paper: #f6f3ec;
+  --card: #fffcf7;
+  --accent: #1f4b43;
+  --accent-ink: #f6f3ec;
+  --warn: #8a2e24;
+  --hidden: #6b4e16;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font: 16px/1.5 "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+}
+
+a { color: var(--accent); }
+a:hover { text-decoration: none; }
+
+.skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -3rem;
+}
+.skip:focus { top: 0.5rem; background: var(--card); padding: 0.25rem 0.5rem; }
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  font-size: 0.95rem;
+}
+
+.brand { color: var(--ink); font-weight: 650; text-decoration: none; }
+
+nav { display: flex; gap: 1rem; }
+nav a { color: var(--ink); text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+
+.top form { margin-left: auto; }
+button {
+  font: inherit;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 0;
+  border-radius: 4px;
+  padding: 0.35rem 0.8rem;
+  cursor: pointer;
+}
+button:hover { filter: brightness(1.08); }
+
+main { max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+
+h1 { font-weight: 600; font-size: 1.8rem; margin: 0 0 0.25rem; }
+h2 { font-size: 1.15rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
+
+.lede { margin-top: 0; color: var(--muted); }
+.meta, .scopes { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.9rem; }
+.back { margin-bottom: 0.5rem; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1.5rem;
+}
+.narrow { max-width: 28rem; margin: 8vh auto; }
+
+label { display: block; margin: 1rem 0 0.3rem; font-family: "Avenir Next", "Segoe UI", sans-serif; }
+input {
+  width: 100%;
+  font: 1rem/1.4 ui-monospace, "SFMono-Regular", Menlo, monospace;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+}
+form button { margin-top: 1rem; }
+
+.error {
+  color: var(--warn);
+  background: #fbeceb;
+  border-radius: 4px;
+  padding: 0.5rem 0.7rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+.stats a {
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.8rem;
+  text-decoration: none;
+  color: inherit;
+}
+.stats strong { display: block; font-size: 1.5rem; }
+.stats span { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 0.85rem; }
+
+table { width: 100%; border-collapse: collapse; background: var(--card); }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--line); }
+th { font-family: "Avenir Next", "Segoe UI", sans-serif; font-weight: 600; font-size: 0.85rem; color: var(--muted); }
+td th { color: var(--ink); width: 11rem; }
+
+dl { display: grid; grid-template-columns: 9rem 1fr; gap: 0.25rem 1rem; margin: 1rem 0; }
+dt { color: var(--muted); font-family: "Avenir Next", "Segoe UI", sans-serif; }
+dd { margin: 0; }
+
+ul.plain, ol.timeline { list-style: none; padding: 0; margin: 0; }
+ul.plain li, ol.timeline li { padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
+.tag {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: #e7efe9;
+  color: var(--accent);
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  font-size: 0.75rem;
+}
+.hidden { color: var(--hidden); }
+
+pre.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24rem;
+  overflow: auto;
+  margin: 0.4rem 0;
+  padding: 0.8rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 0.9rem/1.45 ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+.empty { color: var(--muted); }
+code { font: 0.9em ui-monospace, Menlo, monospace; }
+
+@media (max-width: 720px) {
+  .top { flex-wrap: wrap; gap: 0.6rem; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  dl { grid-template-columns: 1fr; }
+  table { display: block; overflow-x: auto; }
+}

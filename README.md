@@ -66,6 +66,18 @@ curl -sS "$JOBKB_URL/v1/context" -H "Authorization: Bearer $JOBKB_KEY"
 Interactive API documentation is at <http://127.0.0.1:8000/docs>. `make down` stops
 the stack; your data stays in Docker volumes until you remove them.
 
+## Dashboard
+
+Open <http://127.0.0.1:8000/app> and paste the API key. The page shows that user's
+documents (with their text and a download of the original file), facts,
+applications (including an agent's assessment, when one is saved), what is
+coming up on open applications, and the interview profile. A key without the `sensitive` scope still lists sensitive facts, but
+with the value hidden.
+
+The dashboard is read-only. Adding and changing records stays on the API and the
+MCP tools. The key is stored in an `HttpOnly` cookie that is only sent to `/app`,
+so it is not available to page scripts and it is not sent to `/v1` or `/mcp`.
+
 ## Connecting an agent
 
 Give each agent **its own key** with only the scopes it needs, so that you can see
@@ -119,16 +131,20 @@ see `.env.example`; for the Docker stack that includes the S3 block):
 
 | Tool | What it does |
 | --- | --- |
-| `get_context` | Profile, primary documents (with text), facts and recent applications in one call |
+| `get_context` | Profile, primary documents (with text), facts, interview readiness and recent applications in one call |
 | `list_facts`, `get_fact` | Read facts; sensitive ones are redacted without the `sensitive` scope |
 | `set_fact` | Save or replace a fact |
 | `list_documents`, `get_document_text` | Find documents and read them as text |
 | `get_document_download_url` | A short-lived link to the original file |
 | `save_text_document` | Save text (for example a tailored cover letter) as a document or a new version |
-| `search_applications`, `get_application` | Look through the application history |
+| `search_applications`, `get_application` | Look through the application history, including a saved assessment |
 | `record_application` | Record a new application, refusing obvious duplicates |
 | `update_application`, `add_application_event` | Correct details, add notes and interviews, change the status |
+| `set_application_assessment` | Save a match score, hiring steps and preparation for one application |
 | `attach_document` | Pin the document version that was submitted |
+| `get_interview_profile` | Read overall readiness and the practice areas this user has saved |
+| `set_interview_readiness` | Save the person-level readiness |
+| `set_interview_area` | Create or update one practice area, such as `dsa` or `system_design` |
 
 Tools cannot delete anything. Deleting is done through the REST API.
 
@@ -142,7 +158,8 @@ All endpoints are under `/v1` and need `Authorization: Bearer <key>` (or `X-API-
 | Agent start | `GET /v1/context` |
 | Documents | `GET, POST /v1/documents` · `GET, PATCH, DELETE /v1/documents/{id}` · `GET, POST …/versions` · `GET …/text` · `GET …/download` · `GET …/download-url` |
 | Facts | `GET, PUT /v1/facts` · `GET /v1/facts/categories` · `GET, PUT, DELETE /v1/facts/{category}/{key}` |
-| Applications | `GET, POST /v1/applications` · `GET /v1/applications/stats` · `GET, PATCH, DELETE /v1/applications/{id}` · `GET, POST …/events` · `PUT …/documents` · `DELETE …/documents/{document_id}` |
+| Applications | `GET, POST /v1/applications` · `GET /v1/applications/stats` · `GET, PATCH, DELETE /v1/applications/{id}` · `GET, POST …/events` · `PUT, DELETE …/assessment` · `PUT …/documents` · `DELETE …/documents/{document_id}` |
+| Interview profile | `GET, PUT /v1/profile/interview` · `PUT, DELETE /v1/profile/interview/areas/{key}` |
 | Audit | `GET /v1/audit-events` |
 | Health | `GET /healthz` (process is up) · `GET /readyz` (database and storage reachable) |
 
@@ -242,7 +259,7 @@ account**, so expect to make small fixes on the first deployment.
 
 ## Not there yet
 
-- No web interface: it is an API and tool layer.
+- The dashboard at `/app` only displays records. Uploading and editing stay on the API.
 - No search by meaning (embeddings); applications are searched by text and filters.
 - Scanned PDFs are stored but yield no text (no OCR).
 - Uploads are held in memory, hence the 20 MiB limit.

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Knowledge base{% endblock %}</title>
+  <link rel="stylesheet" href="/app/static/app.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  {% if viewer %}
+  <header class="top">
+    <a class="brand" href="/app">Knowledge base</a>
+    <nav>
+      <a href="/app">Home</a>
+      <a href="/app/documents">Documents</a>
+      <a href="/app/facts">Facts</a>
+      <a href="/app/applications">Applications</a>
+      <a href="/app/profile">Profile</a>
+    </nav>
+    <form method="post" action="/app/logout">
+      <button type="submit">Sign out</button>
+    </form>
+  </header>
+  {% endif %}
+  <main id="content">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,8 +1,10 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Any
 
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from jobkb.core.db import utcnow
@@ -12,6 +14,7 @@ from jobkb.core.security import Principal, Scope
 from jobkb.modules.applications.models import (
     CLOSED_STATUSES,
     Application,
+    ApplicationAssessment,
     ApplicationEvent,
     ApplicationStatus,
     EventType,
@@ -20,8 +23,11 @@ from jobkb.modules.applications.repository import ApplicationRepository
 from jobkb.modules.applications.schemas import (
     ApplicationCreate,
     ApplicationUpdate,
+    AssessmentUpdate,
     DocumentRef,
     EventCreate,
+    HiringStep,
+    StepStatus,
 )
 from jobkb.modules.audit.service import AuditLog
 from jobkb.modules.documents.models import Document, DocumentVersion
@@ -47,6 +53,26 @@ class ApplicationDetail:
     application: Application
     events: list[ApplicationEvent]  # newest first
     documents: list[tuple[Document, DocumentVersion]]
+    assessment: ApplicationAssessment | None
+
+
+# How far ahead the home page looks for follow-ups. Hiring steps have no date:
+# upcoming and scheduled ones are included whenever the application is still open.
+UPCOMING_DAYS = 7
+_UPCOMING_LIMIT = 20
+_OPEN_STEP = {StepStatus.UPCOMING, StepStatus.SCHEDULED}
+
+
+@dataclass(frozen=True)
+class UpcomingItem:
+    """One thing still ahead on an open application."""
+
+    application_id: uuid.UUID
+    company: str
+    role_title: str
+    title: str
+    when: datetime | None
+    status: str | None
 
 
 @dataclass(frozen=True)
@@ -250,6 +276,57 @@ class ApplicationService:
             document_id=str(document_id),
         )
 
+    async def save_assessment(
+        self, application_id: uuid.UUID, patch: AssessmentUpdate
+    ) -> ApplicationDetail:
+        """Update only the fields the caller sent. A list, when sent, replaces that list."""
+        self._principal.require(Scope.WRITE)
+        changed = patch.model_fields_set
+        if not changed:
+            raise UnprocessableError("Send at least one field to update.", code="empty_update")
+
+        # Lock the application so two saves cannot each try to insert the first row.
+        application = await self._get(application_id, for_update=True)
+        row = await self._repo.get_assessment(self._user_id, application.id, for_update=True)
+        if row is None:
+            row = ApplicationAssessment(
+                application_id=application.id,
+                user_id=self._user_id,
+                hiring_steps=[],
+                preparation=[],
+                additional={},
+            )
+            await self._repo.add_assessment(row)
+
+        if "match_score" in changed:
+            row.match_score = patch.match_score
+        if "match_summary" in changed:
+            row.match_summary = patch.match_summary
+        if "hiring_steps" in changed:
+            row.hiring_steps = _dump_items(patch.hiring_steps)
+        if "preparation" in changed:
+            row.preparation = _dump_items(patch.preparation)
+        if "additional" in changed:
+            row.additional = patch.additional or {}
+
+        await self._repo.flush()
+        self._audit.record(
+            "application.assessment.update",
+            "application",
+            application.id,
+            fields=sorted(changed),
+        )
+        return await self._detail(application)
+
+    async def clear_assessment(self, application_id: uuid.UUID) -> None:
+        self._principal.require(Scope.WRITE)
+        application = await self._get(application_id, for_update=True)
+        row = await self._repo.get_assessment(self._user_id, application.id, for_update=True)
+        if row is None:
+            return
+        await self._repo.delete_assessment(row)
+        self._audit.record("application.assessment.clear", "application", application.id)
+
     # --- reads -----------------------------------------------------------------
 
     async def get(self, application_id: uuid.UUID) -> ApplicationDetail:
@@ -286,6 +363,53 @@ class ApplicationService:
             applied_to=applied_to,
         )
 
+    async def upcoming(self) -> list[UpcomingItem]:
+        """Hiring steps still ahead, and follow-ups in the next ``UPCOMING_DAYS`` days."""
+        self._principal.require(Scope.READ)
+        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=UPCOMING_DAYS)
+        items = [
+            UpcomingItem(
+                application_id=application.id,
+                company=application.company,
+                role_title=application.role_title,
+                title=event.title or "Follow up",
+                when=event.occurred_at,
+                status=None,
+            )
+            for application, event in await self._repo.open_follow_ups(
+                self._user_id, start=start, end=end
+            )
+        ]
+        steps: list[tuple[str, str, UpcomingItem]] = []
+        for application, assessment in await self._repo.open_assessments(self._user_id):
+            for raw in assessment.hiring_steps:
+                step = _open_step(raw)
+                if step is None:
+                    continue
+                steps.append(
+                    (
+                        application.company.casefold(),
+                        step.name.casefold(),
+                        UpcomingItem(
+                            application_id=application.id,
+                            company=application.company,
+                            role_title=application.role_title,
+                            title=step.name,
+                            when=None,
+                            status=step.status.value,
+                        ),
+                    )
+                )
+        steps.sort(
+            key=lambda item: (
+                0 if item[2].status == StepStatus.SCHEDULED.value else 1,
+                item[0],
+                item[1],
+            )
+        )
+        return (items + [item for _, _, item in steps])[:_UPCOMING_LIMIT]
+
     async def stats(self) -> ApplicationStats:
         self._principal.require(Scope.READ)
         counts = await self._repo.count_by_status(self._user_id)
@@ -309,6 +433,7 @@ class ApplicationService:
             application=application,
             events=await self._repo.list_events(application.id),
             documents=await self._repo.linked_documents(application.id),
+            assessment=await self._repo.get_assessment(self._user_id, application.id),
         )
 
     async def _resolve_documents(self, refs: Sequence[DocumentRef]) -> list[DocumentVersion]:
@@ -337,3 +462,19 @@ class ApplicationService:
                 )
             versions.append(version)
         return versions
+
+
+def _open_step(raw: object) -> HiringStep | None:
+    try:
+        step = HiringStep.model_validate(raw)
+    except ValidationError:
+        return None
+    if step.status not in _OPEN_STEP:
+        return None
+    return step
+
+
+def _dump_items(items: Sequence[BaseModel] | None) -> list[dict[str, Any]]:
+    if not items:
+        return []
+    return [item.model_dump(mode="json", exclude_none=True) for item in items]

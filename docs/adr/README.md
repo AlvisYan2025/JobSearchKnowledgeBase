@@ -12,3 +12,5 @@ old ones.
 | [0003](0003-api-keys-and-scopes.md) | Per-user API keys with scopes; sensitive facts are redacted, not hidden |
 | [0004](0004-agent-access.md) | Agents use REST or MCP, both thin layers over the same services |
 | [0005](0005-aws-deployment.md) | AWS on ECS Fargate, RDS and S3, described in Terraform, deployed by hand-started workflow |
+| [0006](0006-read-only-dashboard.md) | A read-only web dashboard in the same service, signed in with an API key |
+| [0007](0007-agent-notes.md) | Separate records for an application assessment and a user-defined interview profile |

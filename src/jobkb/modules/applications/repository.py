@@ -8,12 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from jobkb.core.pagination import PageParams, created_at_key, id_key, paginate
 from jobkb.modules.applications.models import (
+    CLOSED_STATUSES,
     Application,
+    ApplicationAssessment,
     ApplicationDocument,
     ApplicationEvent,
+    EventType,
 )
 from jobkb.modules.documents.models import Document, DocumentVersion
 from jobkb.modules.documents.repository import escape_like
+
+_CLOSED = tuple(status.value for status in CLOSED_STATUSES)
 
 
 class ApplicationRepository:
@@ -164,3 +169,62 @@ class ApplicationRepository:
             .order_by(Document.kind, Document.title)
         )
         return [(document, version) for document, version in result.all()]
+
+    # --- assessment ------------------------------------------------------------
+
+    async def get_assessment(
+        self, user_id: uuid.UUID, application_id: uuid.UUID, *, for_update: bool = False
+    ) -> ApplicationAssessment | None:
+        statement = select(ApplicationAssessment).where(
+            ApplicationAssessment.application_id == application_id,
+            ApplicationAssessment.user_id == user_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        result: ApplicationAssessment | None = await self._session.scalar(statement)
+        return result
+
+    async def add_assessment(self, assessment: ApplicationAssessment) -> None:
+        self._session.add(assessment)
+        await self._session.flush()
+
+    async def delete_assessment(self, assessment: ApplicationAssessment) -> None:
+        await self._session.delete(assessment)
+        await self._session.flush()
+
+    async def open_follow_ups(
+        self, user_id: uuid.UUID, *, start: datetime, end: datetime
+    ) -> list[tuple[Application, ApplicationEvent]]:
+        """Follow-ups on applications that are still open, soonest first."""
+        result = await self._session.execute(
+            select(Application, ApplicationEvent)
+            .join(ApplicationEvent, ApplicationEvent.application_id == Application.id)
+            .where(
+                Application.user_id == user_id,
+                Application.status.notin_(_CLOSED),
+                ApplicationEvent.user_id == user_id,
+                ApplicationEvent.type == EventType.FOLLOW_UP.value,
+                ApplicationEvent.occurred_at >= start,
+                ApplicationEvent.occurred_at < end,
+            )
+            .order_by(ApplicationEvent.occurred_at, ApplicationEvent.id)
+        )
+        return [(application, event) for application, event in result.all()]
+
+    async def open_assessments(
+        self, user_id: uuid.UUID
+    ) -> list[tuple[Application, ApplicationAssessment]]:
+        result = await self._session.execute(
+            select(Application, ApplicationAssessment)
+            .join(
+                ApplicationAssessment,
+                ApplicationAssessment.application_id == Application.id,
+            )
+            .where(
+                Application.user_id == user_id,
+                Application.status.notin_(_CLOSED),
+                ApplicationAssessment.user_id == user_id,
+            )
+            .order_by(Application.company, Application.id)
+        )
+        return [(application, assessment) for application, assessment in result.all()]

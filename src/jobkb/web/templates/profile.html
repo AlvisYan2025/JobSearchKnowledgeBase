@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Interview profile{% endblock %}
+{% block content %}
+<h1>Interview profile</h1>
+{% if profile.readiness %}
+<p class="lede">{{ profile.readiness | label }}{% if profile.readiness_summary %} · {{ profile.readiness_summary }}{% endif %}</p>
+{% elif profile.readiness_summary %}
+<p class="lede">{{ profile.readiness_summary }}</p>
+{% else %}
+<p class="lede">No overall readiness is saved yet.</p>
+{% endif %}
+
+{% if profile.areas %}
+{% for area in profile.areas %}
+<section>
+  <h2>{{ area.label }}</h2>
+  {% if area.readiness %}<p class="meta">{{ area.readiness | label }}</p>{% endif %}
+  {% if area.summary %}<p>{{ area.summary }}</p>{% endif %}
+  {% if area.strengths %}
+  <h2>Strengths</h2>
+  <pre class="text">{{ area.strengths }}</pre>
+  {% endif %}
+  {% if area.gaps %}
+  <h2>Gaps</h2>
+  <pre class="text">{{ area.gaps }}</pre>
+  {% endif %}
+  {% if area.practice %}
+  <h2>Practice</h2>
+  <ul class="plain">
+    {% for item in area.practice %}
+    <li>
+      <strong>{{ item.title }}</strong>
+      {% if item.detail %}<pre class="text">{{ item.detail }}</pre>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endfor %}
+{% else %}
+<p class="empty">No practice areas yet. An agent creates one by saving it.</p>
+{% endif %}
+{% endblock %}

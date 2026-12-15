@@ -39,6 +39,10 @@ EXPECTED_TOOLS = {
     "update_application",
     "add_application_event",
     "attach_document",
+    "set_application_assessment",
+    "get_interview_profile",
+    "set_interview_readiness",
+    "set_interview_area",
 }
 READ_ONLY_TOOLS = {
     "get_context",
@@ -49,6 +53,7 @@ READ_ONLY_TOOLS = {
     "get_document_download_url",
     "search_applications",
     "get_application",
+    "get_interview_profile",
 }
 
 

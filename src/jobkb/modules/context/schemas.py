@@ -8,6 +8,7 @@ from jobkb.core.security import Scope
 from jobkb.modules.applications.schemas import ApplicationOut, ApplicationStatsOut
 from jobkb.modules.documents.models import DocumentKind, ExtractionStatus
 from jobkb.modules.identity.schemas import UserOut
+from jobkb.modules.profile.schemas import InterviewProfileOut
 
 DEFAULT_MAX_DOCUMENT_CHARS = 20_000
 MAX_DOCUMENT_CHARS = 200_000
@@ -66,4 +67,13 @@ class ContextOut(BaseModel):
         Field(description="Facts by category, then by key."),
     ]
     applications: ContextApplicationsOut
+    interview_profile: Annotated[
+        InterviewProfileOut,
+        Field(
+            description=(
+                "Overall interview readiness and the practice areas this user has saved. "
+                "Per-application assessments are not included."
+            )
+        ),
+    ]
     generated_at: datetime

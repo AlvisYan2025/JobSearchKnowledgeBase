@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}{{ application.company }}{% endblock %}
+{% block content %}
+<p class="back"><a href="/app/applications">Applications</a></p>
+<h1>{{ application.company }}</h1>
+<p class="lede">{{ application.role_title }} · {{ application.status | label }}</p>
+<dl>
+  {% if application.location %}<dt>Location</dt><dd>{{ application.location }}</dd>{% endif %}
+  {% if application.work_mode %}<dt>Work mode</dt><dd>{{ application.work_mode | label }}</dd>{% endif %}
+  {% if application.employment_type %}<dt>Employment</dt><dd>{{ application.employment_type }}</dd>{% endif %}
+  {% if application.source %}<dt>Source</dt><dd>{{ application.source }}</dd>{% endif %}
+  {% if application.posting_url %}<dt>Posting</dt><dd><a href="{{ application.posting_url }}">{{ application.posting_url }}</a></dd>{% endif %}
+  <dt>Status changed</dt><dd>{{ application.status_changed_at | when }}</dd>
+  {% if application.applied_at %}<dt>Applied</dt><dd>{{ application.applied_at | when }}</dd>{% endif %}
+</dl>
+{% if application.assessment %}
+<section>
+  <h2>Assessment</h2>
+  <dl>
+    {% if application.assessment.match_score is not none %}
+    <dt>Match</dt>
+    <dd>{{ application.assessment.match_score }}{% if application.assessment.match_summary %} · {{ application.assessment.match_summary }}{% endif %}</dd>
+    {% elif application.assessment.match_summary %}
+    <dt>Match</dt>
+    <dd>{{ application.assessment.match_summary }}</dd>
+    {% endif %}
+  </dl>
+  {% if application.assessment.hiring_steps %}
+  <h2>Hiring steps</h2>
+  <ol class="timeline">
+    {% for step in application.assessment.hiring_steps %}
+    <li>
+      <strong>{{ step.name }}</strong>
+      <span class="meta">{{ step.status | label }}</span>
+      {% if step.notes %}<pre class="text">{{ step.notes }}</pre>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if application.assessment.preparation %}
+  <h2>Preparation</h2>
+  <ul class="plain">
+    {% for item in application.assessment.preparation %}
+    <li>
+      <strong>{{ item.title }}</strong>
+      <span class="meta">{{ item.priority | label }}{% if item.area %} · {{ item.area | label }}{% endif %}</span>
+      {% if item.detail %}<pre class="text">{{ item.detail }}</pre>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if application.assessment.additional %}
+  <h2>Other notes</h2>
+  <pre class="text">{{ application.assessment.additional | pretty }}</pre>
+  {% endif %}
+</section>
+{% endif %}
+{% if application.notes %}
+<section>
+  <h2>Notes</h2>
+  <pre class="text">{{ application.notes }}</pre>
+</section>
+{% endif %}
+{% if application.job_description %}
+<section>
+  <h2>Job description</h2>
+  <pre class="text">{{ application.job_description }}</pre>
+</section>
+{% endif %}
+
+<section>
+  <h2>Submitted documents</h2>
+  {% if application.documents %}
+  <ul class="plain">
+    {% for document in application.documents %}
+    <li>
+      <a href="/app/documents/{{ document.document_id }}">{{ document.title }}</a>
+      <span class="meta">version {{ document.version_number }} · {{ document.filename }}{% if not document.is_latest_version %} · a newer version exists{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No document was attached to this application.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Timeline</h2>
+  {% if application.events %}
+  <ol class="timeline">
+    {% for event in application.events %}
+    <li>
+      <strong>{{ event.title or (event.type | label) }}</strong>
+      <span class="meta">{{ event.occurred_at | when }}{% if event.from_status and event.to_status %} · {{ event.from_status | label }} → {{ event.to_status | label }}{% elif event.to_status %} · {{ event.to_status | label }}{% endif %}</span>
+      {% if event.body %}<pre class="text">{{ event.body }}</pre>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">No events yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

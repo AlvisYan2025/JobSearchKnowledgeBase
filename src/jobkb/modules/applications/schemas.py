@@ -2,6 +2,7 @@ import json
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Annotated, Self
 
 from pydantic import (
@@ -16,12 +17,14 @@ from pydantic import (
 
 from jobkb.modules.applications.models import (
     Application,
+    ApplicationAssessment,
     ApplicationEvent,
     ApplicationStatus,
     EventType,
     WorkMode,
 )
 from jobkb.modules.documents.models import Document, DocumentKind, DocumentVersion
+from jobkb.modules.facts.schemas import SLUG_PATTERN
 
 MAX_EXTRA_BYTES = 16 * 1024
 MAX_JOB_DESCRIPTION_CHARS = 100_000
@@ -40,6 +43,9 @@ def _limit_extra(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
 
 Timestamp = Annotated[datetime, AfterValidator(_assume_utc)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5_000)]
+SummaryText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20_000)]
+MAX_ASSESSMENT_ITEMS = 40
 Url = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^https?://\S+$")
 ]
@@ -197,6 +203,62 @@ class LinkedDocumentOut(BaseModel):
     ]
 
 
+class StepStatus(StrEnum):
+    UPCOMING = "upcoming"
+    SCHEDULED = "scheduled"
+    DONE = "done"
+    SKIPPED = "skipped"
+
+
+class Priority(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class HiringStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: ShortText
+    status: StepStatus = StepStatus.UPCOMING
+    notes: NoteText | None = None
+
+
+class PreparationItem(BaseModel):
+    """One thing to prepare. ``area`` may name an interview area that does not exist yet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: ShortText
+    detail: NoteText | None = None
+    priority: Priority = Priority.MEDIUM
+    area: Annotated[str | None, Field(pattern=SLUG_PATTERN)] = None
+
+
+class AssessmentUpdate(BaseModel):
+    """A partial save. Omitted fields stay; ``null`` clears a field; a list replaces that list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    match_score: Annotated[int | None, Field(ge=0, le=100)] = None
+    match_summary: SummaryText | None = None
+    hiring_steps: Annotated[list[HiringStep] | None, Field(max_length=MAX_ASSESSMENT_ITEMS)] = None
+    preparation: Annotated[list[PreparationItem] | None, Field(max_length=MAX_ASSESSMENT_ITEMS)] = (
+        None
+    )
+    additional: Extra | None = None
+
+
+class AssessmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    match_score: int | None
+    match_summary: str | None
+    hiring_steps: list[HiringStep]
+    preparation: list[PreparationItem]
+    additional: dict[str, JsonValue]
+
+
 class ApplicationOut(BaseModel):
     """List representation. The job description is left out; fetch the application for it."""
 
@@ -224,6 +286,7 @@ class ApplicationDetailOut(ApplicationOut):
     job_description: str | None
     documents: list[LinkedDocumentOut]
     events: Annotated[list[EventOut], Field(description="The timeline, newest first.")]
+    assessment: AssessmentOut | None
 
     @classmethod
     def from_parts(
@@ -231,11 +294,13 @@ class ApplicationDetailOut(ApplicationOut):
         application: Application,
         events: Sequence[ApplicationEvent],
         documents: Sequence[tuple[Document, DocumentVersion]],
+        assessment: ApplicationAssessment | None,
     ) -> ApplicationDetailOut:
         summary = ApplicationOut.model_validate(application)
         return cls(
             **summary.model_dump(),
             job_description=application.job_description,
+            assessment=AssessmentOut.model_validate(assessment) if assessment else None,
             documents=[
                 LinkedDocumentOut(
                     document_id=document.id,

@@ -12,6 +12,7 @@ from jobkb.modules.applications.schemas import (
     ApplicationOut,
     ApplicationStatsOut,
     ApplicationUpdate,
+    AssessmentUpdate,
     DocumentRef,
     EventCreate,
     EventOut,
@@ -30,7 +31,9 @@ ServiceDep = Annotated[ApplicationService, Depends(get_application_service)]
 
 
 def to_detail_out(detail: ApplicationDetail) -> ApplicationDetailOut:
-    return ApplicationDetailOut.from_parts(detail.application, detail.events, detail.documents)
+    return ApplicationDetailOut.from_parts(
+        detail.application, detail.events, detail.documents, detail.assessment
+    )
 
 
 @router.post(
@@ -141,6 +144,31 @@ async def update_application(
 )
 async def delete_application(application_id: uuid.UUID, service: ServiceDep) -> Response:
     await service.delete(application_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/{application_id}/assessment",
+    summary="Save an agent's assessment of an application",
+    description=(
+        "Updates only the fields sent. A list, when sent, replaces that list. "
+        "`null` clears a field. Fields left out stay, so one save can record the "
+        "match score and a later save can record preparation without wiping it."
+    ),
+)
+async def save_application_assessment(
+    application_id: uuid.UUID, patch: AssessmentUpdate, service: ServiceDep
+) -> ApplicationDetailOut:
+    return to_detail_out(await service.save_assessment(application_id, patch))
+
+
+@router.delete(
+    "/{application_id}/assessment",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Clear an application's assessment",
+)
+async def clear_application_assessment(application_id: uuid.UUID, service: ServiceDep) -> Response:
+    await service.clear_assessment(application_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ viewer.user.display_name }}{% endblock %}
+{% block content %}
+<h1>{{ viewer.user.display_name }}</h1>
+<p class="lede">{{ viewer.user.email }}</p>
+<p class="scopes">This key can {{ viewer.principal.scopes | sort | map('label') | join(', ') }}.</p>
+<p><a href="/app/profile">Interview profile</a>{% if context.interview_profile.readiness %} · {{ context.interview_profile.readiness | label }}{% endif %}</p>
+
+<section class="stats">
+  <a href="/app/facts"><strong>{{ fact_count }}</strong><span>Facts</span></a>
+  <a href="/app/applications"><strong>{{ context.applications.stats.total }}</strong><span>Applications</span></a>
+  <a href="/app/applications"><strong>{{ context.applications.stats.open }}</strong><span>Open</span></a>
+  <a href="/app/documents"><strong>{{ context.primary_documents | length }}</strong><span>Primary documents</span></a>
+</section>
+
+<section>
+  <h2>Coming up</h2>
+  <p class="meta">Hiring steps still ahead, and follow-ups in the next 7 days, on open applications.</p>
+  {% if upcoming %}
+  <ul class="plain">
+    {% for item in upcoming %}
+    <li>
+      <a href="/app/applications/{{ item.application_id }}">{{ item.title }}</a>
+      <span class="meta">{{ item.company }} · {{ item.role_title }}{% if item.when %} · {{ item.when | when }}{% elif item.status %} · {{ item.status | label }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Nothing is coming up.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Primary documents</h2>
+  {% if context.primary_documents %}
+  <ul class="plain">
+    {% for document in context.primary_documents %}
+    <li>
+      <a href="/app/documents/{{ document.document_id }}">{{ document.title }}</a>
+      <span class="meta">{{ document.kind | label }} · {{ document.filename }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No primary document yet. Upload one with <code>POST /v1/documents</code> and set <code>primary</code> to true. This page only displays records.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Recent applications</h2>
+  {% if context.applications.recent %}
+  <ul class="plain">
+    {% for application in context.applications.recent %}
+    <li>
+      <a href="/app/applications/{{ application.id }}">{{ application.company }}</a>
+      <span class="meta">{{ application.role_title }} · {{ application.status | label }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No applications yet. Record one with <code>POST /v1/applications</code>.</p>
+  {% endif %}
+  {% if context.applications.stats.total %}
+  <p class="meta">
+    {% for status, count in context.applications.stats.by_status.items() if count %}
+    {{ count }} {{ status | label }}{% if not loop.last %} · {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+</section>
+{% endblock %}

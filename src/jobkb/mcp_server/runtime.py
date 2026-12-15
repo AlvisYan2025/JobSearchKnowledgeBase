@@ -22,6 +22,7 @@ from jobkb.modules.context.service import ContextService
 from jobkb.modules.documents.service import DocumentService
 from jobkb.modules.facts.service import FactService
 from jobkb.modules.identity.service import IdentityService
+from jobkb.modules.profile.service import ProfileService
 
 # Where the HTTP endpoint leaves the caller it authenticated, for the tools to pick up.
 PRINCIPAL_SCOPE_KEY = "jobkb.principal"
@@ -75,6 +76,10 @@ class ToolScope:
     @cached_property
     def applications(self) -> ApplicationService:
         return ApplicationService(self.session, self.principal)
+
+    @cached_property
+    def profile(self) -> ProfileService:
+        return ProfileService(self.session, self.principal)
 
     @cached_property
     def context(self) -> ContextService:

@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -117,3 +117,24 @@ class ApplicationDocument(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
+
+
+class ApplicationAssessment(TimestampMixin, Base):
+    """The current agent-written view of one application.
+
+    Kept off the application row so listing applications does not load the write-up.
+    There is one row, replaced in place; earlier scores live only in the audit log.
+    """
+
+    __tablename__ = "application_assessments"
+    __table_args__ = (Index("ix_application_assessments_user_id", "user_id"),)
+
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    match_score: Mapped[int | None] = mapped_column(Integer)
+    match_summary: Mapped[str | None] = mapped_column(Text)
+    hiring_steps: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default="[]")
+    preparation: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default="[]")
+    additional: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")

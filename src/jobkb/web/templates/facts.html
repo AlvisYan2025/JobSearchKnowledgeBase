@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Facts{% endblock %}
+{% block content %}
+<h1>Facts</h1>
+{% if groups %}
+{% for category, facts in groups %}
+<section>
+  <h2>{{ category }}</h2>
+  <table>
+    <tbody>
+      {% for fact in facts %}
+      <tr>
+        <th>{{ fact.key }}</th>
+        <td>
+          {% if fact.redacted %}
+          <span class="hidden">Hidden. This key does not have the sensitive scope.</span>
+          {% else %}
+          {% if fact.value is string %}{{ fact.value }}{% else %}<pre class="text">{{ fact.value | pretty }}</pre>{% endif %}
+          {% endif %}
+          {% if fact.sensitive %}<span class="tag">Sensitive</span>{% endif %}
+          {% if fact.description %}<span class="meta">{{ fact.description }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% else %}
+<p class="empty">No facts yet. Save one with <code>PUT /v1/facts/{category}/{key}</code>. This page only displays records.</p>
+{% endif %}
+{% endblock %}

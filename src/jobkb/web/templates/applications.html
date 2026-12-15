@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Applications{% endblock %}
+{% block content %}
+<h1>Applications</h1>
+{% if applications %}
+<table>
+  <thead>
+    <tr>
+      <th>Company</th>
+      <th>Role</th>
+      <th>Status</th>
+      <th>Applied</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for application in applications %}
+    <tr>
+      <td><a href="/app/applications/{{ application.id }}">{{ application.company }}</a></td>
+      <td>{{ application.role_title }}</td>
+      <td>{{ application.status | label }}</td>
+      <td>{{ application.applied_at | when }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if next_url %}<p><a href="{{ next_url }}">Next page</a></p>{% endif %}
+{% else %}
+<p class="empty">No applications yet. Record one with <code>POST /v1/applications</code>. This page only displays records.</p>
+{% endif %}
+{% endblock %}

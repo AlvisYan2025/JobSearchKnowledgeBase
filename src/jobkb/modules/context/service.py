@@ -17,6 +17,7 @@ from jobkb.modules.documents.service import DocumentService, DocumentView
 from jobkb.modules.facts.service import FactService
 from jobkb.modules.identity.schemas import UserOut
 from jobkb.modules.identity.service import IdentityService
+from jobkb.modules.profile.service import ProfileService
 
 
 class ContextService:
@@ -37,6 +38,7 @@ class ContextService:
         self._documents = documents
         self._facts = facts
         self._applications = applications
+        self._profile = ProfileService(session, principal)
         self._audit = AuditLog.for_principal(session, principal)
 
     async def build(
@@ -57,6 +59,7 @@ class ContextService:
             if recent_applications
             else []
         )
+        interview_profile = await self._profile.snapshot()
 
         facts_by_category: dict[str, dict[str, ContextFactOut]] = {}
         for fact in facts:
@@ -87,6 +90,7 @@ class ContextService:
                 ),
                 recent=[ApplicationOut.model_validate(application) for application in recent],
             ),
+            interview_profile=interview_profile,
             generated_at=utcnow(),
         )
 

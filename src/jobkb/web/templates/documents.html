@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Documents{% endblock %}
+{% block content %}
+<h1>Documents</h1>
+{% if documents %}
+<table>
+  <thead>
+    <tr>
+      <th>Title</th>
+      <th>Kind</th>
+      <th>File</th>
+      <th>Size</th>
+      <th>Text</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for document in documents %}
+    <tr>
+      <td>
+        <a href="/app/documents/{{ document.id }}">{{ document.title }}</a>
+        {% if document.is_primary %}<span class="tag">Primary</span>{% endif %}
+      </td>
+      <td>{{ document.kind | label }}</td>
+      <td>{{ document.latest_version.filename }}</td>
+      <td>{{ document.latest_version.size_bytes | filesize }}</td>
+      <td>{{ document.latest_version.extraction_status | label }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if next_url %}<p><a href="{{ next_url }}">Next page</a></p>{% endif %}
+{% else %}
+<p class="empty">No documents yet. Upload one with <code>POST /v1/documents</code>. This page only displays records.</p>
+{% endif %}
+{% endblock %}

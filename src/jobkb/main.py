@@ -26,6 +26,7 @@ from jobkb.core.request_context import RequestContextMiddleware
 from jobkb.mcp_server.http import MCP_PATH, build_mcp_endpoint
 from jobkb.mcp_server.runtime import McpRuntime, principal_from_http_request
 from jobkb.mcp_server.server import build_mcp_server
+from jobkb.web.router import install_web
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ them to agents.
 **Retries**: send an `Idempotency-Key` header on POST requests to make them safe to repeat.
 **Agents**: `GET /v1/context` returns everything at once; the same data is available as
 MCP tools at `/mcp` (streamable HTTP, same API keys).
+**Dashboard**: `/app` is a read-only view of the signed-in user's own records.
 """
 
 # Multipart framing and the other form fields ride along with the file itself.
@@ -124,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(v1.router)
+    install_web(app)
 
     app.state.mcp_server = None
     if settings.mcp_enabled:

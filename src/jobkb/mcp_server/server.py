@@ -25,6 +25,7 @@ from jobkb.modules.applications.schemas import (
     ApplicationDetailOut,
     ApplicationOut,
     ApplicationUpdate,
+    AssessmentUpdate,
     DocumentRef,
     EventCreate,
     Timestamp,
@@ -40,6 +41,7 @@ from jobkb.modules.documents.models import DocumentKind, ExtractionStatus
 from jobkb.modules.documents.schemas import DocumentOut
 from jobkb.modules.documents.service import Upload
 from jobkb.modules.facts.schemas import FactOut
+from jobkb.modules.profile.schemas import AreaUpdate, ProfileUpdate
 
 INSTRUCTIONS = """\
 This is the personal knowledge base of one job seeker: their documents (resumes, cover \
@@ -57,6 +59,12 @@ documents you sent so the exact versions are kept. Save a tailored cover letter 
 with `save_text_document` first if you wrote one.
 - Report progress on an application with `add_application_event`: a `status_change` \
 moves it along; other types add notes, interviews and so on to its timeline.
+- Save a match score, hiring steps and preparation with `set_application_assessment`. \
+Omitted fields stay; `null` clears a field. `get_application` returns that assessment.
+- Save interview readiness with `set_interview_readiness`, and one practice area \
+(for example `dsa` or `system_design`) with `set_interview_area`. The first save of a \
+key creates that area. `get_interview_profile` reads them. `get_context` includes the \
+profile, not the per-application assessments.
 - A failed call names an error code such as `not_found` or `insufficient_scope`, \
 followed by an explanation of what to do. `insufficient_scope` means this key is not \
 allowed to do that: tell the user rather than retrying.
@@ -79,7 +87,9 @@ def _dump(model: BaseModel) -> dict[str, Any]:
 
 def _detail(detail: ApplicationDetail) -> dict[str, Any]:
     return _dump(
-        ApplicationDetailOut.from_parts(detail.application, detail.events, detail.documents)
+        ApplicationDetailOut.from_parts(
+            detail.application, detail.events, detail.documents, detail.assessment
+        )
     )
 
 
@@ -122,7 +132,8 @@ def build_mcp_server(runtime: McpRuntime) -> MCPServer:
     ) -> dict[str, Any]:
         """Start here. Returns who the user is, what this key may do, their primary
         documents (main resume, cover letter template) with text, every fact grouped
-        by category, and application counts plus the most recent applications."""
+        by category, interview readiness and practice areas, and application counts
+        plus the most recent applications. Per-application assessments are not included."""
         async with runtime.scope(ctx) as scope:
             return _dump(
                 await scope.context.build(
@@ -414,7 +425,8 @@ def build_mcp_server(runtime: McpRuntime) -> MCPServer:
     @server.tool(title="Get one application in full", annotations=READ_ONLY)
     async def get_application(ctx: ToolContext, application_id: uuid.UUID) -> dict[str, Any]:
         """Everything about one application: details, the job description as it was
-        when recorded, the timeline (newest first) and the documents submitted."""
+        when recorded, the timeline (newest first), the documents submitted, and the
+        current assessment when one has been saved."""
         async with runtime.scope(ctx) as scope:
             return _detail(await scope.applications.get(application_id))
 
@@ -587,5 +599,83 @@ def build_mcp_server(runtime: McpRuntime) -> MCPServer:
         async with runtime.scope(ctx) as scope:
             ref = DocumentRef(document_id=document_id, version_number=version_number)
             return _detail(await scope.applications.link_document(application_id, ref))
+
+    @server.tool(title="Save an assessment of one application", annotations=REPLACES_DATA)
+    async def set_application_assessment(
+        ctx: ToolContext,
+        application_id: uuid.UUID,
+        changes: Annotated[
+            dict[str, Any],
+            Field(
+                description=(
+                    "Fields to save: match_score (0-100), match_summary, hiring_steps "
+                    "([{name, status, notes}]; status is upcoming, scheduled, done or skipped), "
+                    "preparation ([{title, detail, priority, area}]; priority is high, medium "
+                    "or low; area is an optional interview-area key), additional. "
+                    "null clears a field. A list replaces that list. Fields left out stay."
+                )
+            ),
+        ],
+    ) -> dict[str, Any]:
+        """Records a match score, hiring steps and preparation for one application.
+        Does not change the application itself or its timeline."""
+        async with runtime.scope(ctx) as scope:
+            patch = AssessmentUpdate.model_validate(changes)
+            return _detail(await scope.applications.save_assessment(application_id, patch))
+
+    @server.tool(title="Read the interview profile", annotations=READ_ONLY)
+    async def get_interview_profile(ctx: ToolContext) -> dict[str, Any]:
+        """Overall readiness and every practice area this user has saved, in display order.
+        Areas the user has not saved are not invented."""
+        async with runtime.scope(ctx) as scope:
+            return _dump(await scope.profile.get())
+
+    @server.tool(title="Save overall interview readiness", annotations=REPLACES_DATA)
+    async def set_interview_readiness(
+        ctx: ToolContext,
+        changes: Annotated[
+            dict[str, Any],
+            Field(
+                description=(
+                    "Fields to save: readiness (not_ready, developing, ready or strong), "
+                    "readiness_summary, additional. null clears a field. Fields left out stay. "
+                    "Practice areas are not changed here."
+                )
+            ),
+        ],
+    ) -> dict[str, Any]:
+        """Updates the person-level view only."""
+        async with runtime.scope(ctx) as scope:
+            patch = ProfileUpdate.model_validate(changes)
+            return _dump(await scope.profile.save_readiness(patch))
+
+    @server.tool(title="Save one interview practice area", annotations=REPLACES_DATA)
+    async def set_interview_area(
+        ctx: ToolContext,
+        key: Annotated[
+            str,
+            Field(
+                description=(
+                    "A slug such as dsa or system_design. The first save creates the area. "
+                    "Stored in lower case."
+                )
+            ),
+        ],
+        changes: Annotated[
+            dict[str, Any],
+            Field(
+                description=(
+                    "Fields to save: label, readiness, summary, strengths, gaps, "
+                    "practice ([{title, detail}]), position, additional. "
+                    "null clears a field except label and position. A practice list replaces "
+                    "that list. Fields left out stay, including every other area."
+                )
+            ),
+        ],
+    ) -> dict[str, Any]:
+        """Creates the area when the key is new. Saving system design does not change DSA."""
+        async with runtime.scope(ctx) as scope:
+            patch = AreaUpdate.model_validate(changes)
+            return _dump(await scope.profile.save_area(key, patch))
 
     return server
